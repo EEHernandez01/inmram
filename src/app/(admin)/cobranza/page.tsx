@@ -30,6 +30,7 @@ export default async function CollectionPage({
 }: {
   searchParams: Promise<{
     actualizados?: string;
+    anticipados?: string;
     error?: string;
     estatus?: string;
     generados?: string;
@@ -39,10 +40,12 @@ export default async function CollectionPage({
     buscar?: string;
     pagina?: string;
     periodo?: string;
+    periodoAnticipado?: string;
   }>;
 }) {
   const [query, { user }] = await Promise.all([searchParams, getSystemUser()]);
   const parsedPeriod = receiptPeriodSchema.safeParse(query.periodo);
+  const parsedUpcomingPeriod = receiptPeriodSchema.safeParse(query.periodoAnticipado);
   const period = parsedPeriod.success
     ? receiptPeriodFromValue(parsedPeriod.data)
     : currentReceiptPeriod();
@@ -107,6 +110,14 @@ export default async function CollectionPage({
         <Alert className="mt-6" variant="success">
           Proceso completado: {query.generados} recibos creados y{" "}
           {query.actualizados ?? "0"} vencimientos actualizados.
+          {parsedUpcomingPeriod.success ? (
+            <span className="ml-1">
+              También se crearon {query.anticipados ?? "0"} recibos para {parsedUpcomingPeriod.data}.{" "}
+              <Link className="font-semibold underline underline-offset-2" href={collectionUrl(undefined, 1, null, parsedUpcomingPeriod.data)}>
+                Ver recibos del periodo
+              </Link>.
+            </span>
+          ) : null}
         </Alert>
       ) : null}
       {query.pago ? (

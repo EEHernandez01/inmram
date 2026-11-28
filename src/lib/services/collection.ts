@@ -15,10 +15,12 @@ import {
   collectionPeriodIsEligible,
   calculateReceiptStatus,
   calculateReceiptTotal,
+  ALL_COLLECTION_FREQUENCIES,
   type CollectionFrequency,
   currentCollectionDate,
   currentReceiptPeriod,
   MONTHLY_COLLECTION_FREQUENCIES,
+  upcomingReceiptPeriod,
   receiptPeriodIsCoveredBy,
   receiptPeriodsOverlap,
   receiptPeriodFromValue,
@@ -71,7 +73,16 @@ function receiptPaymentSummary(receipt: ReceiptWithPayments) {
 
 export async function sincronizarCobranzaActual(now = new Date()) {
   await requireSystemRole(WRITE_ROLES);
-  return sincronizarCobranzaSistema(now);
+  const result = await sincronizarCobranzaSistema(now);
+  const upcomingPeriod = upcomingReceiptPeriod(now);
+  const upcomingResult = upcomingPeriod
+    ? await sincronizarCobranzaSistema(now, upcomingPeriod, ALL_COLLECTION_FREQUENCIES)
+    : null;
+  return {
+    ...result,
+    periodoAnticipado: upcomingResult?.periodo ?? null,
+    anticipados: upcomingResult?.creados ?? 0,
+  };
 }
 
 export async function generarCobranzaAnticipada(contractId: string, periodValue: string, now = new Date()) {

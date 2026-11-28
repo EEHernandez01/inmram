@@ -16,6 +16,10 @@ export async function POST(request: Request) {
     target.searchParams.set("periodo", receiptPeriodValue(result.periodo));
     target.searchParams.set("generados", String(result.creados));
     target.searchParams.set("actualizados", String(result.actualizadosVencidos));
+    target.searchParams.set("anticipados", String(result.anticipados));
+    if (result.periodoAnticipado) {
+      target.searchParams.set("periodoAnticipado", receiptPeriodValue(result.periodoAnticipado));
+    }
     return NextResponse.redirect(target, 303);
   } catch (error) {
     const details = error instanceof Error
