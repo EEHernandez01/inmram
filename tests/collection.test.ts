@@ -15,6 +15,7 @@ import {
   contractOverlapsPeriod,
   collectionPeriodIsAnticipatable,
   currentReceiptPeriod,
+  upcomingReceiptPeriod,
   receiptPeriodIsCoveredBy,
   receiptPeriodsOverlap,
   receiptPeriodFromValue,
@@ -46,6 +47,18 @@ test("la solicitud anticipada solo acepta meses posteriores al mes actual en Ciu
   const now = new Date("2026-11-27T05:30:00.000Z");
   assert.equal(collectionPeriodIsAnticipatable(receiptPeriodFromValue("2026-11"), now), false);
   assert.equal(collectionPeriodIsAnticipatable(receiptPeriodFromValue("2026-12"), now), true);
+});
+
+test("la generación anticipada inicia cinco días antes del mes en Ciudad de México", () => {
+  assert.equal(upcomingReceiptPeriod(new Date("2026-11-26T05:59:00.000Z")), null);
+  assert.equal(upcomingReceiptPeriod(new Date("2026-11-26T18:00:00.000Z"))?.toISOString(), "2026-12-01T00:00:00.000Z");
+  assert.equal(upcomingReceiptPeriod(new Date("2026-11-25T18:00:00.000Z")), null);
+  assert.equal(upcomingReceiptPeriod(new Date("2026-11-30T18:00:00.000Z"))?.toISOString(), "2026-12-01T00:00:00.000Z");
+  assert.equal(upcomingReceiptPeriod(new Date("2026-12-01T18:00:00.000Z")), null);
+  assert.equal(upcomingReceiptPeriod(new Date("2026-12-27T18:00:00.000Z"))?.toISOString(), "2027-01-01T00:00:00.000Z");
+  assert.equal(upcomingReceiptPeriod(new Date("2027-01-27T18:00:00.000Z"))?.toISOString(), "2027-02-01T00:00:00.000Z");
+  assert.equal(upcomingReceiptPeriod(new Date("2027-02-24T18:00:00.000Z"))?.toISOString(), "2027-03-01T00:00:00.000Z");
+  assert.equal(upcomingReceiptPeriod(new Date("2028-02-25T18:00:00.000Z"))?.toISOString(), "2028-03-01T00:00:00.000Z");
 });
 
 test("los contratos existentes sin fecha inicial de cobro conservan el día pactado", () => {

@@ -11,6 +11,7 @@ const COLLECTION_INTERVALS: Record<CollectionFrequency, number> = {
 };
 
 export const MONTHLY_COLLECTION_FREQUENCIES = ["MENSUAL", "BIMESTRAL"] as const;
+export const ALL_COLLECTION_FREQUENCIES = ["MENSUAL", "BIMESTRAL", "SEMESTRAL", "ANUAL"] as const;
 
 export function isIncludedInMonthlyCollection(frequency: CollectionFrequency) {
   return frequency === "MENSUAL" || frequency === "BIMESTRAL";
@@ -47,6 +48,15 @@ export function currentCollectionDate(now = new Date()) {
 export function currentReceiptPeriod(now = new Date()) {
   const { year, month } = mexicoCityParts(now);
   return new Date(Date.UTC(year, month - 1, 1));
+}
+
+export function upcomingReceiptPeriod(now = new Date()) {
+  const today = currentCollectionDate(now);
+  const currentPeriod = currentReceiptPeriod(now);
+  const nextPeriod = new Date(Date.UTC(currentPeriod.getUTCFullYear(), currentPeriod.getUTCMonth() + 1, 1));
+  const generationDate = new Date(nextPeriod);
+  generationDate.setUTCDate(generationDate.getUTCDate() - 5);
+  return today >= generationDate && today < nextPeriod ? nextPeriod : null;
 }
 
 export function collectionPeriodIsAnticipatable(period: Date, now = new Date()) {

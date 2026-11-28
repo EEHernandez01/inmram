@@ -15,6 +15,7 @@ import {
   collectionPeriodIsEligible,
   calculateReceiptStatus,
   calculateReceiptTotal,
+  type CollectionFrequency,
   currentCollectionDate,
   currentReceiptPeriod,
   MONTHLY_COLLECTION_FREQUENCIES,
@@ -194,15 +195,18 @@ export async function reconcileReceiptOverlaps(tx: Prisma.TransactionClient, con
   }
 }
 
-export async function sincronizarCobranzaSistema(now = new Date()) {
-  const period = currentReceiptPeriod(now);
+export async function sincronizarCobranzaSistema(
+  now = new Date(),
+  period = currentReceiptPeriod(now),
+  frequencies: readonly CollectionFrequency[] = MONTHLY_COLLECTION_FREQUENCIES,
+) {
   const currentDate = currentCollectionDate(now);
   const contracts = await prisma.contrato.findMany({
     where: {
       estado: EstadoContrato.ACTIVO,
       fechaInicio: { lte: receiptPeriodEnd(period) },
       fechaFin: { gte: period },
-      periodicidadCobro: { in: [...MONTHLY_COLLECTION_FREQUENCIES] },
+      periodicidadCobro: { in: [...frequencies] },
       unidad: { propiedad: { archivadaEn: null } },
     },
     select: {
