@@ -133,16 +133,43 @@ function amountInWords(value: number) {
 }
 
 export async function prepararPropuestasRenovacionSistema(now = currentCollectionDate()) {
-  const nextMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  const currentMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const nextMonthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 2, 0));
   const [contracts, annual] = await Promise.all([
-    prisma.contrato.findMany({ where: { estado: EstadoContrato.ACTIVO, renovacionNotificadaEn: null, fechaFin: { gte: nextMonthStart, lte: nextMonthEnd }, unidad: { propiedad: { archivadaEn: null } } }, select: { id: true, fechaFin: true, rentaMensualBase: true, diaPago: true } }),
+    prisma.contrato.findMany({ where: { estado: EstadoContrato.ACTIVO, renovacionNotificadaEn: null, fechaFin: { gte: currentMonthStart, lte: nextMonthEnd }, unidad: { propiedad: { archivadaEn: null } } }, select: { id: true, fechaFin: true, rentaMensualBase: true, diaPago: true } }),
     latestOfficialAnnualInflation(),
   ]);
   if (!annual) return { preparados: 0, pendientesInflacion: contracts.length };
   const eligible = contracts.filter((contract) => isRenewalProposalWindow(contract.fechaFin, now) && proposalCalculation(contract, annual));
   if (eligible.length) await prisma.contrato.updateMany({ where: { id: { in: eligible.map((contract) => contract.id) }, renovacionNotificadaEn: null }, data: { renovacionNotificadaEn: now } });
   return { preparados: eligible.length, pendientesInflacion: 0 };
+}
+
+export async function listarPropuestasRenovacionEnPeriodo(periodo: Date) {
+  await requireSystemRole(READ_ROLES);
+  const now = currentCollectionDate();
+  const periodEnd = new Date(Date.UTC(periodo.getUTCFullYear(), periodo.getUTCMonth() + 1, 1));
+  const ownerId = await getOwnerScope();
+  const contracts = await prisma.contrato.findMany({
+    where: {
+      estado: EstadoContrato.ACTIVO,
+      fechaFin: { gte: periodo, lt: periodEnd },
+      unidad: { ...(ownerId ? { propietarioId: ownerId } : {}), propiedad: { archivadaEn: null } },
+    },
+    select: {
+      id: true,
+      arrendatario: true,
+      fechaFin: true,
+      renovacionNotificadaEn: true,
+      unidad: { select: { identificador: true, propiedad: { select: { direccion: true } } } },
+    },
+    orderBy: { fechaFin: "asc" },
+  });
+  const annual = await latestOfficialAnnualInflation();
+  return contracts.filter((contract) => isRenewalProposalWindow(contract.fechaFin, now)).map((contract) => ({
+    ...contract,
+    estadoPropuesta: !annual ? "PENDIENTE_INFLACION" as const : contract.renovacionNotificadaEn ? "LISTA" as const : "PENDIENTE_PREPARACION" as const,
+  }));
 }
 
 export async function obtenerEstadoPropuestaRenovacion(contratoId: string) {
@@ -217,7 +244,7 @@ export async function generarPropuestaRenovacionPdf(contratoId: string) {
   const contract = await prisma.contrato.findFirst({ where: { id, unidad: ownerId ? { propietarioId: ownerId } : undefined }, include: { unidad: { include: { propiedad: { include: { propietario: true } } } } } });
   if (!contract) throw new DomainError("NOT_FOUND", "El contrato no existe.");
   const state = await obtenerEstadoPropuestaRenovacion(id);
-  if (state.estado === "FUERA_DE_VENTANA") throw new DomainError("PROPOSAL_UNAVAILABLE", "La propuesta solo está disponible durante el mes previo al vencimiento.");
+  if (state.estado === "FUERA_DE_VENTANA") throw new DomainError("PROPOSAL_UNAVAILABLE", "La propuesta solo está disponible durante el mes previo y el mes de vencimiento.");
   if (state.estado === "PENDIENTE_INFLACION") throw new DomainError("MISSING_INFLATION", "Falta el dato anual de inflación de Banxico para preparar la propuesta.");
   if (state.estado === "PENDIENTE_PREPARACION") throw new DomainError("PROPOSAL_PENDING", "La propuesta aún no ha sido preparada por la tarea diaria.");
   const paymentNote = contract.diaPago !== state.start.getUTCDate() ? `Conservaremos el día ${contract.diaPago} como fecha habitual de pago.` : undefined;

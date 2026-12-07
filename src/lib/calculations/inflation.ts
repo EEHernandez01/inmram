@@ -27,7 +27,10 @@ export function expirationAlertLevel(days: number) {
 export function isRenewalProposalWindow(contractEnd: Date, currentDate: Date) {
   const proposalMonth = new Date(Date.UTC(contractEnd.getUTCFullYear(), contractEnd.getUTCMonth() - 1, 1));
   const currentMonth = new Date(Date.UTC(currentDate.getUTCFullYear(), currentDate.getUTCMonth(), 1));
-  return proposalMonth.getTime() === currentMonth.getTime() && currentDate.getTime() <= contractEnd.getTime();
+  const expirationMonth = new Date(Date.UTC(contractEnd.getUTCFullYear(), contractEnd.getUTCMonth(), 1));
+  const expirationMonthEnd = new Date(Date.UTC(contractEnd.getUTCFullYear(), contractEnd.getUTCMonth() + 1, 0));
+  return (proposalMonth.getTime() === currentMonth.getTime() || expirationMonth.getTime() === currentMonth.getTime())
+    && currentDate.getTime() <= expirationMonthEnd.getTime();
 }
 
 export function renewalTermDates(contractEnd: Date) {

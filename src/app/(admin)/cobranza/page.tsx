@@ -16,8 +16,9 @@ import {
   receiptPeriodFromValue,
   receiptPeriodValue,
 } from "@/lib/calculations/collection";
-import { formatCurrency, formatPercent, toDateInput } from "@/lib/format";
+import { formatCurrency, formatDate, formatPercent, toDateInput } from "@/lib/format";
 import { listarCobranzaMensual } from "@/lib/services/collection";
+import { listarPropuestasRenovacionEnPeriodo } from "@/lib/services/inflation";
 import {
   receiptPeriodSchema,
   receiptStatusFilterSchema,
@@ -57,13 +58,17 @@ export default async function CollectionPage({
   const search = query.buscar?.trim().slice(0, 100) || undefined;
   const requestedPage = Number(query.pagina);
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
-  const { receipts, summary, counts, pagination } = await listarCobranzaMensual({ period, status, search, includeArrears, pagination: { pagina: page, limite: RECEIPTS_PER_PAGE } });
+  const [{ receipts, summary, counts, pagination }, renewalProposals] = await Promise.all([
+    listarCobranzaMensual({ period, status, search, includeArrears, pagination: { pagina: page, limite: RECEIPTS_PER_PAGE } }),
+    listarPropuestasRenovacionEnPeriodo(period),
+  ]);
   const canWrite = WRITE_ROLES.includes(
     user.rol as (typeof WRITE_ROLES)[number],
   );
   const paymentDate = toDateInput(currentCollectionDate());
   const collectionProgress = Math.min(100, Math.max(0, summary.porcentajeCobrado));
   const delinquencyProgress = Math.min(100, Math.max(0, summary.tasaMorosidad));
+  const periodLabel = new Intl.DateTimeFormat("es-MX", { month: "long", year: "numeric", timeZone: "UTC" }).format(period);
   const paidCircumference = (collectionProgress / 100) * 2 * Math.PI * 24;
   const statusFilters = [
     { label: "Todos", value: undefined, count: counts?.todos ?? 0 },
@@ -186,6 +191,23 @@ export default async function CollectionPage({
           <p className="mt-2 text-xs text-ink-secondary">Proporción de recibos vencidos</p>
         </article>
       </section>
+
+      {renewalProposals.length ? <section aria-label="Propuestas de renovación del periodo" className="mt-7 rounded-card border border-border bg-surface p-5">
+        <div className="mb-4">
+          <p className="text-xs font-bold uppercase tracking-[.13em] text-brand">Renovaciones</p>
+          <h2 className="mt-1 text-lg font-bold tracking-tight text-ink">Contratos que vencen en {periodLabel}</h2>
+        </div>
+        <div className="divide-y divide-border">
+          {renewalProposals.map((proposal) => <article className="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0" key={proposal.id}>
+            <div>
+              <p className="font-semibold text-ink">{proposal.unidad.propiedad.direccion} · Unidad {proposal.unidad.identificador}</p>
+              <p className="mt-1 text-sm text-ink-secondary">{proposal.arrendatario} · Vence el {formatDate(proposal.fechaFin)}</p>
+            </div>
+            {proposal.estadoPropuesta === "LISTA" ? <Link className="font-semibold text-brand underline underline-offset-2" href={`/api/contratos/${proposal.id}/propuesta-renovacion`} target="_blank">Abrir propuesta PDF</Link>
+              : <p className="text-sm text-ink-secondary">{proposal.estadoPropuesta === "PENDIENTE_INFLACION" ? "Pendiente del dato anual CP151." : "La propuesta se preparará automáticamente."}</p>}
+          </article>)}
+        </div>
+      </section> : null}
 
       <section className="mt-7 rounded-card border border-border bg-surface p-5">
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
