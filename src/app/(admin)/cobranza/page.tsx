@@ -41,6 +41,7 @@ export default async function CollectionPage({
     pagina?: string;
     periodo?: string;
     periodoAnticipado?: string;
+    rezagados?: string;
   }>;
 }) {
   const [query, { user }] = await Promise.all([searchParams, getSystemUser()]);
@@ -52,10 +53,11 @@ export default async function CollectionPage({
   const periodValue = receiptPeriodValue(period);
   const parsedStatus = receiptStatusFilterSchema.safeParse(query.estatus);
   const status = parsedStatus.success ? parsedStatus.data : undefined;
+  const includeArrears = query.rezagados === "1";
   const search = query.buscar?.trim().slice(0, 100) || undefined;
   const requestedPage = Number(query.pagina);
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
-  const { receipts, summary, counts, pagination } = await listarCobranzaMensual({ period, status, search, pagination: { pagina: page, limite: RECEIPTS_PER_PAGE } });
+  const { receipts, summary, counts, pagination } = await listarCobranzaMensual({ period, status, search, includeArrears, pagination: { pagina: page, limite: RECEIPTS_PER_PAGE } });
   const canWrite = WRITE_ROLES.includes(
     user.rol as (typeof WRITE_ROLES)[number],
   );
@@ -72,14 +74,15 @@ export default async function CollectionPage({
     { label: "Omitidos", value: EstadoRecibo.OMITIDO, count: counts?.omitidos ?? 0 },
   ] as const;
   const defaultPeriodValue = receiptPeriodValue(currentReceiptPeriod());
-  const collectionUrl = (nextStatus?: EstadoRecibo, nextPage = 1, nextSearch: string | null | undefined = search, nextPeriod = periodValue) => {
+  const collectionUrl = (nextStatus?: EstadoRecibo, nextPage = 1, nextSearch: string | null | undefined = search, nextPeriod = periodValue, nextIncludeArrears = includeArrears) => {
     const params = new URLSearchParams({ periodo: nextPeriod });
     if (nextStatus) params.set("estatus", nextStatus);
     if (nextSearch) params.set("buscar", nextSearch);
+    if (nextIncludeArrears) params.set("rezagados", "1");
     if (nextPage > 1) params.set("pagina", String(nextPage));
     return `/cobranza?${params.toString()}`;
   };
-  const hasFilters = Boolean(search || status || periodValue !== defaultPeriodValue);
+  const hasFilters = Boolean(search || status || includeArrears || periodValue !== defaultPeriodValue);
   const firstReceipt = pagination && pagination.total > 0 ? (pagination.pagina - 1) * RECEIPTS_PER_PAGE + 1 : 0;
   const lastReceipt = Math.min((pagination?.pagina ?? 1) * RECEIPTS_PER_PAGE, pagination?.total ?? 0);
   const firstVisiblePage = Math.max(1, Math.min((pagination?.pagina ?? 1) - 2, (pagination?.paginas ?? 1) - 4));
@@ -207,16 +210,21 @@ export default async function CollectionPage({
             <Field label="Periodo">
               <Input defaultValue={periodValue} name="periodo" type="month" />
             </Field>
+            <label className="flex min-h-11 items-center gap-2 text-sm font-semibold text-ink">
+              <input defaultChecked={includeArrears} className="size-4 accent-brand" name="rezagados" type="checkbox" value="1" />
+              Incluir rezagados sin liquidar
+            </label>
             <div className="flex items-end gap-2">
               <Button className="sm:self-end" type="submit" variant="secondary">Aplicar</Button>
               {hasFilters ? <Link className="inline-flex h-11 items-center justify-center rounded border border-border bg-surface px-3 text-sm font-semibold text-ink hover:bg-bg" href="/cobranza">Limpiar</Link> : null}
             </div>
           </form>
         </div>
-        {search || periodValue !== defaultPeriodValue ? <nav aria-label="Filtros activos" className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-4">
+        {search || periodValue !== defaultPeriodValue || includeArrears ? <nav aria-label="Filtros activos" className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-4">
           <span className="text-xs font-semibold text-ink-secondary">Activos:</span>
           {search ? <Link aria-label={`Quitar búsqueda: ${search}`} className="rounded-pill bg-brand-soft px-3 py-1.5 text-xs font-semibold text-brand" href={collectionUrl(status, 1, null)}>Búsqueda: {search} <span aria-hidden="true">×</span></Link> : null}
           {periodValue !== defaultPeriodValue ? <Link aria-label="Quitar filtro de periodo" className="rounded-pill bg-brand-soft px-3 py-1.5 text-xs font-semibold text-brand" href={collectionUrl(status, 1, search, defaultPeriodValue)}>Periodo: {periodValue} <span aria-hidden="true">×</span></Link> : null}
+          {includeArrears ? <Link aria-label="Quitar meses rezagados" className="rounded-pill bg-brand-soft px-3 py-1.5 text-xs font-semibold text-brand" href={collectionUrl(status, 1, search, periodValue, false)}>Incluye rezagados <span aria-hidden="true">×</span></Link> : null}
         </nav> : null}
       </section>
 
@@ -229,6 +237,7 @@ export default async function CollectionPage({
           <div className="flex flex-wrap items-center gap-3">
             {status ? <Link className="text-sm font-semibold text-brand hover:text-brand-hover" href={collectionUrl()}>Ver todos</Link> : null}
             <ReceiptPrintControls
+              includeArrears={includeArrears}
               periodValue={periodValue}
               receipts={receipts.filter((receipt) => receipt.contrato.formaPago === "EFECTIVO").map((receipt) => ({
                 id: receipt.id,

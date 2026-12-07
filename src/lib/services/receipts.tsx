@@ -5,7 +5,7 @@ import path from "node:path";
 import { Document, renderToBuffer } from "@react-pdf/renderer";
 
 import { getOwnerScope, READ_ROLES, requireSystemRole } from "@/lib/auth/authorization";
-import { calculateReceiptDueDate, calculateReceiptTotal, receiptPeriodFromValue } from "@/lib/calculations/collection";
+import { calculateReceiptDueDate, calculateReceiptTotal, receiptPeriodFromValue, receiptPeriodValue } from "@/lib/calculations/collection";
 import { prisma } from "@/lib/db/prisma";
 import { DomainError } from "@/lib/domain/errors";
 import { formatReceiptCoverageRange, formatCurrency, keepDateTogether } from "@/lib/format";
@@ -43,22 +43,28 @@ export async function generarRecibosCobranzaPdf({
   periodValue,
   status,
   search,
+  includeArrears,
   ids,
 }: {
   periodValue: string;
   status?: EstadoRecibo;
   search?: string;
+  includeArrears?: boolean;
   ids?: string[];
 }) {
   const { user, session } = await requireSystemRole(READ_ROLES);
   const period = receiptPeriodFromValue(periodValue);
-  const { receipts } = await listarCobranzaMensual({ period, status, search });
+  const { receipts } = await listarCobranzaMensual({ period, status, search, includeArrears });
   const selectedIds = ids ? new Set(ids.map((id) => recordIdSchema.parse(id))) : null;
   const included = receipts.filter((receipt) =>
     receipt.contrato.formaPago === "EFECTIVO" && (!selectedIds || selectedIds.has(receipt.id))
   );
   if (included.length === 0) throw new DomainError("NOT_FOUND", "No hay recibos para imprimir con los criterios seleccionados.");
   const orderedReceipts = [...included].sort((a, b) => {
+    if (includeArrears) {
+      const monthDifference = receiptPeriodValue(b.fechaVencimiento).localeCompare(receiptPeriodValue(a.fechaVencimiento));
+      if (monthDifference) return monthDifference;
+    }
     const dueDateDifference = calculateReceiptDueDate(a.periodo, a.contrato.diaPago).getTime()
       - calculateReceiptDueDate(b.periodo, b.contrato.diaPago).getTime();
     if (dueDateDifference) return dueDateDifference;

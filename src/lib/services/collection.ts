@@ -292,12 +292,14 @@ export async function listarCobranzaMensual({
   period,
   status,
   search,
+  includeArrears = false,
   pagination,
   now = new Date(),
 }: {
   period: Date;
   status?: EstadoRecibo;
   search?: string;
+  includeArrears?: boolean;
   pagination?: { pagina: number; limite: number };
   now?: Date;
 }) {
@@ -314,7 +316,16 @@ export async function listarCobranzaMensual({
   const monthEnd = receiptPeriodEnd(period);
   const receiptDueThisMonth = { fechaVencimiento: { gte: period, lte: monthEnd } };
   const collectionContractFilter = { ...contractFilter, periodicidadCobro: { in: [...MONTHLY_COLLECTION_FREQUENCIES] } };
-  const where = { ...receiptDueThisMonth, estatus: status, contrato: collectionContractFilter };
+  const arrearsStatus = status && status !== EstadoRecibo.PENDIENTE && status !== EstadoRecibo.VENCIDO
+    ? undefined
+    : status ?? { in: [EstadoRecibo.PENDIENTE, EstadoRecibo.VENCIDO] };
+  const where = includeArrears && arrearsStatus ? {
+    OR: [
+      { ...receiptDueThisMonth, estatus: status },
+      { fechaVencimiento: { lt: period, lte: monthEnd }, estatus: arrearsStatus },
+    ],
+    contrato: collectionContractFilter,
+  } : { ...receiptDueThisMonth, estatus: status, contrato: collectionContractFilter };
   const wherePrintable = { ...where, contrato: { ...collectionContractFilter, formaPago: "EFECTIVO" as const } };
   const whereForSummary = {
     fechaVencimiento: { gte: period, lte: monthEnd },
@@ -323,7 +334,13 @@ export async function listarCobranzaMensual({
       unidad: ownerId ? { propietarioId: ownerId } : undefined,
     },
   };
-  const whereForCounts = { ...receiptDueThisMonth, contrato: collectionContractFilter };
+  const whereForCounts = includeArrears ? {
+    OR: [
+      receiptDueThisMonth,
+      { fechaVencimiento: { lt: period, lte: monthEnd }, estatus: { in: [EstadoRecibo.PENDIENTE, EstadoRecibo.VENCIDO] } },
+    ],
+    contrato: collectionContractFilter,
+  } : { ...receiptDueThisMonth, contrato: collectionContractFilter };
   const [total, groupedCounts, printableTotal] = pagination ? await Promise.all([
     prisma.recibo.count({ where }),
     prisma.recibo.groupBy({ by: ["estatus"], where: whereForCounts, _count: { _all: true } }),
@@ -333,7 +350,12 @@ export async function listarCobranzaMensual({
   const pagina = pagination ? Math.min(Math.max(1, pagination.pagina), paginas) : 1;
   const receipts = await prisma.recibo.findMany({
     where,
-    orderBy: [
+    orderBy: includeArrears ? [
+      { fechaVencimiento: "desc" },
+      { contrato: { unidad: { propiedad: { direccion: "asc" } } } },
+      { contrato: { unidad: { identificador: "asc" } } },
+      { id: "asc" },
+    ] : [
       { contrato: { unidad: { propiedad: { direccion: "asc" } } } },
       { contrato: { unidad: { identificador: "asc" } } },
       { id: "asc" },

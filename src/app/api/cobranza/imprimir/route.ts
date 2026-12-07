@@ -16,11 +16,12 @@ export async function POST(request: Request) {
     const mode = String(form.get("modo") ?? "");
     if (mode !== "todos" && mode !== "seleccionados") throw new DomainError("INVALID_INPUT", "Selecciona qué recibos deseas imprimir.");
     const search = String(form.get("buscar") ?? "").trim().slice(0, 100) || undefined;
+    const includeArrears = String(form.get("rezagados") ?? "") === "1";
     const rawIds = form.getAll("ids").map(String);
     const ids = mode === "seleccionados" ? [...new Set(rawIds.map((id) => recordIdSchema.parse(id)))] : undefined;
     if (mode === "seleccionados" && !ids?.length) throw new DomainError("INVALID_INPUT", "Selecciona al menos un recibo para imprimir.");
 
-    const pdf = await generarRecibosCobranzaPdf({ periodValue, status: parsedStatus.data, search, ids });
+    const pdf = await generarRecibosCobranzaPdf({ periodValue, status: parsedStatus.data, search, includeArrears, ids });
     const filename = `recibos-cobranza-${periodValue}.pdf`;
     return new Response(new Uint8Array(pdf), {
       headers: {
