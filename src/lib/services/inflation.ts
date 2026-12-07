@@ -308,28 +308,22 @@ export async function renovarContrato(contratoId: string, input: unknown) {
   const { user } = await requireSystemRole(WRITE_ROLES);
   const id = recordIdSchema.parse(contratoId);
   const data = renewalInputSchema.parse(input);
-  const baseDate = inflationMonthDate(data.mesBase);
-  const finalDate = inflationMonthDate(data.mesFinal);
-  const monthDifference = (finalDate.getUTCFullYear() - baseDate.getUTCFullYear()) * 12 + finalDate.getUTCMonth() - baseDate.getUTCMonth();
-  if (monthDifference !== 12) throw new DomainError("INVALID_INFLATION_WINDOW", "La renovación debe comparar niveles separados por 12 meses.");
 
   const [contract, levels] = await Promise.all([
     prisma.contrato.findUnique({ where: { id }, include: { unidad: { include: { propiedad: { select: { archivadaEn: true } } } } } }),
-    prisma.indiceInflacion.findMany({ where: { indice: data.indice, mes: { in: [baseDate, finalDate] } } }),
+    latestAnnualInpc(),
   ]);
   if (!contract) throw new DomainError("NOT_FOUND", "El contrato no existe.");
   if (contract.unidad.propiedad.archivadaEn) throw new DomainError("PROPERTY_ARCHIVED", "La propiedad está archivada y es de solo consulta.");
   if (contract.estado !== EstadoContrato.ACTIVO) throw new DomainError("CONTRACT_NOT_ACTIVE", "Solo se puede renovar un contrato activo.");
+  if (!levels) throw new DomainError("MISSING_INDEX", "Falta un par anual de niveles INPC para calcular la renovación.");
   if (currentCollectionDate() < contract.fechaFin) throw new DomainError("EARLY_RENEWAL", "La renovación puede aplicarse cuando llegue la fecha de finalización; antes puedes preparar los niveles INPC.");
   const expectedStart = new Date(contract.fechaFin); expectedStart.setUTCDate(expectedStart.getUTCDate() + 1);
   const startDate = inflationDate(data.fechaInicio);
   if (startDate.getTime() !== expectedStart.getTime()) throw new DomainError("INVALID_RENEWAL_START", "La renovación debe iniciar el día siguiente al vencimiento del contrato actual.");
   const expectedEnd = new Date(startDate); expectedEnd.setUTCMonth(expectedEnd.getUTCMonth() + data.plazoMeses); expectedEnd.setUTCDate(expectedEnd.getUTCDate() - 1);
   if (inflationDate(data.fechaFin).getTime() !== expectedEnd.getTime()) throw new DomainError("INVALID_RENEWAL_END", "La fecha final no coincide con el plazo de la renovación.");
-  const base = levels.find((level) => level.mes.getTime() === baseDate.getTime());
-  const final = levels.find((level) => level.mes.getTime() === finalDate.getTime());
-  if (!base || !final) throw new DomainError("MISSING_INDEX", "Falta el nivel INPC base o final para calcular la renovación.");
-  const inflation = calculateInflationFromIndexLevels(Number(base.valor), Number(final.valor));
+  const { base, final, inflation } = levels;
   const rent = calculateRenewedRent(Number(contract.rentaMensualBase), inflation);
 
   return prisma.$transaction(async (tx) => {
@@ -350,7 +344,7 @@ export async function renovarContrato(contratoId: string, input: unknown) {
     } });
     await tx.ajusteInflacion.create({ data: {
       contratoId: renewed.id, fechaAplicacion: startDate,
-      indiceUsado: `${data.indice} ${data.mesBase}–${data.mesFinal}`,
+      indiceUsado: `INPC ${base.mes.toISOString().slice(0, 7)}–${final.mes.toISOString().slice(0, 7)}`,
       porcentajeAplicado: inflation.toFixed(6), rentaResultante: rent.toFixed(2),
     } });
     await registrarAuditoria(tx, { usuarioSistemaId: user.id, accion: "RENOVAR", entidad: "Contrato", entidadId: renewed.id, antes: { contratoAnteriorId: contract.id, rentaMensualBase: contract.rentaMensualBase.toString(), estado: contract.estado }, despues: { rentaMensualBase: renewed.rentaMensualBase.toString(), estado: renewed.estado, inflacionAplicada: inflation } });

@@ -14,14 +14,10 @@ export const inflationIndexInputSchema = z.object({
 });
 
 export const renewalInputSchema = z.object({
-  indice: indexName,
-  mesBase: month,
-  mesFinal: month,
   fechaInicio: z.iso.date(),
   fechaFin: z.iso.date(),
   plazoMeses: z.coerce.number().int().positive().max(1200),
 }).superRefine((input, context) => {
-  if (input.mesFinal <= input.mesBase) context.addIssue({ code: "custom", message: "El mes final debe ser posterior al mes base.", path: ["mesFinal"] });
   if (input.fechaFin <= input.fechaInicio) context.addIssue({ code: "custom", message: "La fecha final debe ser posterior al inicio.", path: ["fechaFin"] });
 });
 
