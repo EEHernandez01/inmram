@@ -1,10 +1,8 @@
 import { Alert } from "@/components/ui/alert";
 import { PageHeader } from "@/components/ui/page-header";
 import { getSystemUser, WRITE_ROLES } from "@/lib/auth/authorization";
-import { obtenerSugerenciaInpc } from "@/lib/services/banxico";
 import { listarIndicesInflacion } from "@/lib/services/inflation";
 
-const cp154Url = "https://www.banxico.org.mx/SieInternet/consultarDirectorioInternetAction.do?sector=8&accion=consultarCuadro&idCuadro=CP154&locale=es";
 const cp151Url = "https://www.banxico.org.mx/SieInternet/consultarDirectorioInternetAction.do?sector=8&accion=consultarCuadro&idCuadro=CP151&locale=es";
 const monthNames = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"];
 
@@ -42,7 +40,7 @@ function latestUpdate(records: InflationRecord[]) {
   ), null);
 }
 
-export default async function InflationPage({ searchParams }: { searchParams: Promise<{ desde?: string; hasta?: string; anio?: string; guardado?: string; error?: string; mes?: string; valor?: string; sincronizado?: string; syncError?: string }> }) {
+export default async function InflationPage({ searchParams }: { searchParams: Promise<{ desde?: string; hasta?: string; anio?: string; error?: string; sincronizado?: string; syncError?: string }> }) {
   const query = await searchParams;
   const currentYear = new Date().getUTCFullYear();
   const earliestAvailableYear = Math.max(1969, currentYear - 9);
@@ -55,14 +53,12 @@ export default async function InflationPage({ searchParams }: { searchParams: Pr
   const requestedStart = parseYear(query.desde);
   const startYear = Math.max(earliestAvailableYear, Math.min(requestedStart ?? Math.max(earliestAvailableYear, endYear - 4), endYear));
   const years = Array.from({ length: endYear - startYear + 1 }, (_, index) => startYear + index);
-  const [{ user }, monthlyIndices, annualIndices, suggestion] = await Promise.all([
+  const [{ user }, monthlyIndices, annualIndices] = await Promise.all([
     getSystemUser(),
     listarIndicesInflacion("INFLACION_MENSUAL"),
     listarIndicesInflacion("INFLACION_ANUAL"),
-    obtenerSugerenciaInpc(),
   ]);
   const canWrite = WRITE_ROLES.includes(user.rol as (typeof WRITE_ROLES)[number]);
-  const selectedMonth = query.mes ?? new Date().toISOString().slice(0, 7);
   const summaries = years.map((year) => yearSummary(monthlyIndices, annualIndices, year));
   const rangeRecords = [...monthlyIndices, ...annualIndices].filter((item) => {
     const recordYear = item.mes.getUTCFullYear();
@@ -73,7 +69,6 @@ export default async function InflationPage({ searchParams }: { searchParams: Pr
 
   return <>
     <PageHeader description="Consulta y conserva la inflación oficial para respaldar los ajustes de renta." eyebrow="Ajustes anuales" title="Inflación de Banco de México" />
-    {query.guardado ? <Alert className="mt-7" variant="success">Nivel INPC guardado correctamente.</Alert> : null}
     {query.error ? <Alert className="mt-7" variant="danger">{query.error}</Alert> : null}
     {query.sincronizado ? <Alert className="mt-7" variant="success">Sincronización terminada. Se actualizaron los datos publicados por Banxico de los últimos diez años.</Alert> : null}
     {query.syncError === "token" ? <Alert className="mt-7" variant="danger">Falta configurar BANXICO_SIE_TOKEN para consultar los datos oficiales.</Alert> : null}
@@ -140,10 +135,9 @@ export default async function InflationPage({ searchParams }: { searchParams: Pr
       <div className="mt-4 grid gap-4 border-t border-border pt-4 text-sm sm:grid-cols-[minmax(0,1fr)_auto]">
         <div>
           <p className="font-semibold text-ink">Origen y verificación</p>
-          <p className="mt-1 text-ink-secondary">Inflación mensual SP30577 y anual SP30578 del SIE de Banxico, cuadro CP151. El nivel INPC SP1 se consulta en el cuadro CP154.</p>
+          <p className="mt-1 text-ink-secondary">Inflación mensual SP30577 y anual SP30578 del SIE de Banxico, cuadro CP151. El dato anual refleja la variación de los doce meses terminados en ese mes y se usa para calcular las renovaciones.</p>
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
             <a className="font-semibold text-brand underline underline-offset-2" href={cp151Url} rel="noreferrer" target="_blank">Ver series mensual y anual en Banxico ↗</a>
-            <a className="font-semibold text-brand underline underline-offset-2" href={cp154Url} rel="noreferrer" target="_blank">Ver niveles INPC en Banxico ↗</a>
           </div>
         </div>
         <p className="text-xs text-ink-secondary sm:text-right">
@@ -151,28 +145,6 @@ export default async function InflationPage({ searchParams }: { searchParams: Pr
         </p>
       </div>
 
-      <details className="mt-5 border-t border-border pt-4" open={Boolean(query.valor)}>
-        <summary className="cursor-pointer font-semibold text-brand">
-          <span className="flex flex-wrap items-center justify-between gap-2">
-            <span>Respaldo: capturar el nivel INPC manualmente</span>
-            <span className="text-xs font-medium text-ink-secondary">Solo si falta o necesitas corregir un dato</span>
-          </span>
-        </summary>
-        <div className="mt-4 rounded-xl bg-bg p-4">
-          <p className="text-sm text-ink-secondary">La sincronización automática también guarda el nivel INPC para las renovaciones. Este formulario captura el nivel del índice, no el porcentaje de inflación mensual.</p>
-          {suggestion ? <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-brand/20 bg-brand-soft/40 p-3">
-            <p className="text-sm text-ink">Sugerencia: INPC de {suggestion.month}, nivel <span className="font-semibold">{suggestion.value}</span>.</p>
-            <a className="rounded-lg border border-brand/30 bg-surface px-3 py-2 text-sm font-semibold text-brand hover:bg-bg" href={"/inflacion?desde=" + startYear + "&hasta=" + endYear + "&mes=" + suggestion.month + "&valor=" + suggestion.value}>Cargar sugerencia</a>
-          </div> : null}
-          {canWrite ? <form action="/api/inflacion/indices" className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4" method="post">
-            <input name="indice" type="hidden" value="INPC" />
-            <label className="text-xs font-medium text-ink-secondary">Mes<input className="mt-2 w-full rounded border border-border bg-surface px-3 py-2.5 text-sm text-ink" defaultValue={selectedMonth} name="mes" required type="month" /></label>
-            <label className="text-xs font-medium text-ink-secondary">Nivel INPC<input className="mt-2 w-full rounded border border-border bg-surface px-3 py-2.5 text-sm text-ink" defaultValue={query.valor ?? ""} inputMode="decimal" name="valor" placeholder="140.78000000" required /></label>
-            <label className="text-xs font-medium text-ink-secondary">Fecha de corte<input className="mt-2 w-full rounded border border-border bg-surface px-3 py-2.5 text-sm text-ink" defaultValue={selectedMonth + "-10"} name="fechaCorte" required type="date" /></label>
-            <div className="flex items-end"><button className="w-full rounded bg-brand px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-hover" type="submit">Guardar nivel</button></div>
-          </form> : null}
-        </div>
-      </details>
     </section>
   </>;
 }

@@ -8,11 +8,6 @@ type BanxicoResponse = {
   };
 };
 
-export type InpcSuggestion = {
-  month: string;
-  value: string;
-};
-
 export type BanxicoInflationObservation = {
   month: string;
   percent: number;
@@ -23,7 +18,6 @@ export type BanxicoInflationHistory = {
   annual: BanxicoInflationObservation[];
 };
 
-const inpcSeries = "SP1";
 // CP151: inflación mensual y anual del INPC general.
 const monthlyInflationSeries = "SP30577";
 const annualInflationSeries = "SP30578";
@@ -66,31 +60,6 @@ export async function obtenerInflacionHistoricaBanxico(firstYear: number, lastYe
       monthly: observationsFromBanxico(monthlyResponse, firstYear, lastYear),
       annual: observationsFromBanxico(annualResponse, firstYear, lastYear),
     };
-  } catch {
-    return null;
-  }
-}
-
-export async function obtenerSugerenciaInpc(): Promise<InpcSuggestion | null> {
-  const token = process.env.BANXICO_SIE_TOKEN?.trim();
-  if (!token) return null;
-
-  try {
-    const latestResponse = await fetch(
-      `https://www.banxico.org.mx/SieAPIRest/service/v1/series/${inpcSeries}/datos/oportuno`,
-      { headers: { "Bmx-Token": token }, cache: "no-store" },
-    );
-    if (!latestResponse.ok) return null;
-
-    const latestBody = await latestResponse.json() as BanxicoResponse;
-    const data = latestBody.bmx?.series?.[0]?.datos?.at(-1);
-    if (!data?.dato || !data.fecha) return null;
-
-    const month = monthFromBanxicoDate(data.fecha);
-    const value = Number(data.dato.replace(/,/g, ""));
-    if (!month || !Number.isFinite(value)) return null;
-
-    return { month, value: value.toFixed(8) };
   } catch {
     return null;
   }

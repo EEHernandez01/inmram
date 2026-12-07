@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { requireSystemRole, WRITE_ROLES } from "@/lib/auth/authorization";
 import { isSameOrigin, safeRouteError } from "@/lib/http/route-security";
-import { sincronizarIndiceInpcBanxico, sincronizarInflacionMensualAnualBanxico } from "@/lib/services/inflation";
+import { sincronizarInflacionMensualAnualBanxico } from "@/lib/services/inflation";
 
 export async function POST(request: Request) {
   const url = new URL(request.url);
@@ -11,18 +11,15 @@ export async function POST(request: Request) {
   try {
     await requireSystemRole(WRITE_ROLES);
     const form = await request.formData();
-    const [indice, inflacion] = await Promise.all([
-      sincronizarIndiceInpcBanxico(),
-      sincronizarInflacionMensualAnualBanxico(),
-    ]);
+    const inflacion = await sincronizarInflacionMensualAnualBanxico();
     const target = new URL("/inflacion", url);
     const desde = String(form.get("desde") ?? "");
     const hasta = String(form.get("hasta") ?? "");
     if (/^\d{4}$/.test(desde)) target.searchParams.set("desde", desde);
     if (/^\d{4}$/.test(hasta)) target.searchParams.set("hasta", hasta);
-    if (indice.estado === "token_no_configurado" || inflacion.estado === "token_no_configurado") {
+    if (inflacion.estado === "token_no_configurado") {
       target.searchParams.set("syncError", "token");
-    } else if (indice.estado === "dato_no_disponible" || inflacion.estado === "dato_no_disponible") {
+    } else if (inflacion.estado === "dato_no_disponible") {
       target.searchParams.set("syncError", "banxico");
     } else {
       target.searchParams.set("sincronizado", "1");

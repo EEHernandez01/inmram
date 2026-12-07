@@ -25,6 +25,7 @@ export type RenewalProposalPdfData = {
   preparedDate: string;
   currentRent: string;
   inflation: string;
+  inflationMonth: string;
   proposedRent: string;
   proposedRentWords: string;
   renewalStart: string;
@@ -43,7 +44,7 @@ export function RenewalProposalDocument({ data }: { data: RenewalProposalPdfData
         Esperamos que tú y tu familia se encuentren muy bien. Te compartimos la propuesta para renovar por un año el contrato de arrendamiento del inmueble ubicado en <Text style={styles.emphasis}>{data.property}, unidad {data.unit}</Text>. La nueva vigencia sería del <Text style={styles.emphasis}>{data.renewalStart}</Text> al <Text style={styles.emphasis}>{data.renewalEnd}</Text>.{data.paymentNote ? ` ${data.paymentNote}` : ""}
       </Text>
       <Text style={styles.paragraph}>
-        Conforme a la revisión anual de la inflación prevista en el contrato, la renta mensual actual de <Text style={styles.emphasis}>{data.currentRent}</Text> se actualizaría en <Text style={styles.emphasis}>{data.inflation}</Text> a <Text style={styles.proposedRent}>{data.proposedRent}</Text> ({data.proposedRentWords}).
+        Conforme a la revisión anual de la inflación prevista en el contrato, la renta mensual actual de <Text style={styles.emphasis}>{data.currentRent}</Text> se actualizaría en <Text style={styles.emphasis}>{data.inflation}</Text>, según el dato anual de Banxico a {data.inflationMonth}, a <Text style={styles.proposedRent}>{data.proposedRent}</Text> ({data.proposedRentWords}).
       </Text>
       <Text style={styles.paragraph}>
         Agradeceremos tu respuesta. En caso de aceptar la propuesta, prepararemos la renovación correspondiente.
