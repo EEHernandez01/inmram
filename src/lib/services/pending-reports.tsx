@@ -30,8 +30,8 @@ export async function obtenerReportePendientesMensual(input: unknown = {}) {
   const [receipts, properties, units] = await Promise.all([
     prisma.recibo.findMany({
       where: {
-        fechaVencimiento: { gte: period, lte: monthEnd },
-        estatus: { notIn: [EstadoRecibo.REVISION, EstadoRecibo.OMITIDO] },
+        fechaVencimiento: { lte: monthEnd },
+        estatus: { in: [EstadoRecibo.PENDIENTE, EstadoRecibo.VENCIDO] },
         contrato: {
           arrendatario: tenantSearch ? { contains: tenantSearch, mode: "insensitive" } : undefined,
           unidad: {
@@ -42,7 +42,7 @@ export async function obtenerReportePendientesMensual(input: unknown = {}) {
           },
         },
       },
-      orderBy: [{ contrato: { arrendatario: "asc" } }, { fechaVencimiento: "asc" }],
+      orderBy: [{ fechaVencimiento: "desc" }, { contrato: { arrendatario: "asc" } }],
       include: {
         contrato: {
           select: {
@@ -65,14 +65,17 @@ export async function obtenerReportePendientesMensual(input: unknown = {}) {
     }),
   ]);
 
-  const rows = receipts.flatMap((receipt) => {
+  const groupsByMonth = new Map<string, { period: Date; rows: { id: string; tenant: string; property: string; unit: string; period: Date; periodEnd: Date; dueDate: Date; total: number; paid: number; balance: number }[]; totalPendingCents: number }>();
+  for (const receipt of receipts) {
     const total = Number(receipt.monto);
     const balance = calculateReceiptPaymentBalance({
       total,
       payments: receipt.pagos.map((payment) => ({ amount: Number(payment.monto), reversed: Boolean(payment.anuladoEn) })),
     });
-    if (balance.saldoPendiente <= 0) return [];
-    return [{
+    if (balance.saldoPendiente <= 0) continue;
+    const monthValue = receiptPeriodValue(receipt.fechaVencimiento);
+    const group = groupsByMonth.get(monthValue) ?? { period: receiptPeriodFromValue(monthValue), rows: [], totalPendingCents: 0 };
+    group.rows.push({
       id: receipt.id,
       tenant: receipt.contrato.arrendatario,
       property: receipt.contrato.unidad.propiedad.direccion,
@@ -83,8 +86,19 @@ export async function obtenerReportePendientesMensual(input: unknown = {}) {
       total,
       paid: balance.montoPagado,
       balance: balance.saldoPendiente,
-    }];
-  });
+    });
+    group.totalPendingCents += Math.round(balance.saldoPendiente * 100);
+    groupsByMonth.set(monthValue, group);
+  }
+  const groups = [...groupsByMonth.entries()]
+    .sort(([left], [right]) => right.localeCompare(left))
+    .map(([monthValue, group]) => ({
+      ...group,
+      monthValue,
+      label: formatReceiptPeriodRange(group.period, receiptPeriodEnd(group.period)),
+      isSelected: monthValue === receiptPeriodValue(period),
+      totalPending: group.totalPendingCents / 100,
+    }));
 
   return {
     period,
@@ -92,8 +106,9 @@ export async function obtenerReportePendientesMensual(input: unknown = {}) {
     filters: { cliente: filters.cliente ?? "", propiedad: propertyId ?? "", unidad: unitId ?? "" },
     properties,
     units,
-    rows,
-    totalPending: rows.reduce((sum, row) => sum + Math.round(row.balance * 100), 0) / 100,
+    groups,
+    totalReceipts: groups.reduce((sum, group) => sum + group.rows.length, 0),
+    totalPending: groups.reduce((sum, group) => sum + Math.round(group.totalPending * 100), 0) / 100,
     issuer: user.perfil?.razonSocial || user.perfil?.nombreCompleto || session.user.name || "Administración de rentas",
   };
 }
