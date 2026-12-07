@@ -22,7 +22,7 @@ const groups: { label?: string; items: { href: string; label: string; icon: Icon
     label: "Informes",
     items: [
       { href: "/reportes", label: "Ingresos y gastos", icon: "chart", roles: [RolUsuario.ADMINISTRADOR, RolUsuario.GESTOR, RolUsuario.PROPIETARIO, RolUsuario.SOLO_LECTURA] },
-      { href: "/inflacion", label: "Aumentos de renta", icon: "chart", roles: [RolUsuario.ADMINISTRADOR, RolUsuario.GESTOR] },
+      { href: "/inflacion", label: "Inflación BdeM", icon: "chart", roles: [RolUsuario.ADMINISTRADOR, RolUsuario.GESTOR] },
     ],
   },
   {

@@ -26,6 +26,12 @@ export default async function ReportsPage({
               Reporte de pagos
             </a>
             <a
+              className="inline-flex min-h-11 items-center justify-center rounded-card border border-border bg-surface px-4 py-2.5 text-sm font-bold text-ink transition-colors hover:bg-bg"
+              href="/reportes/pendientes"
+            >
+              Saldos pendientes
+            </a>
+            <a
               className="inline-flex min-h-11 items-center justify-center rounded-card bg-brand px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-brand-hover"
               href={`/api/reportes/rentabilidad?propiedad=${encodeURIComponent(selected)}`}
             >
