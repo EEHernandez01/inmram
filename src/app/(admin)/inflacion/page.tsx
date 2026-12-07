@@ -72,7 +72,7 @@ export default async function InflationPage({ searchParams }: { searchParams: Pr
   const hasData = summaries.some((summary) => summary.monthly.size > 0 || summary.annual !== null);
 
   return <>
-    <PageHeader description="Consulta y conserva la inflación oficial para respaldar los ajustes de renta." eyebrow="Ajustes anuales" title="Inflación BdeM" />
+    <PageHeader description="Consulta y conserva la inflación oficial para respaldar los ajustes de renta." eyebrow="Ajustes anuales" title="Inflación de Banco de México" />
     {query.guardado ? <Alert className="mt-7" variant="success">Nivel INPC guardado correctamente.</Alert> : null}
     {query.error ? <Alert className="mt-7" variant="danger">{query.error}</Alert> : null}
     {query.sincronizado ? <Alert className="mt-7" variant="success">Sincronización terminada. Se actualizaron los datos publicados por Banxico de los últimos diez años.</Alert> : null}
