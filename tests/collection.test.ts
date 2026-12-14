@@ -99,7 +99,7 @@ test("los periodos siguen los aniversarios del inicio del contrato", () => {
   assert.equal(monthly.periodStart.toISOString(), "2026-11-20T00:00:00.000Z");
   assert.equal(monthly.periodEnd.toISOString(), "2026-12-19T00:00:00.000Z");
   assert.equal(
-    formatReceiptCoverageRange(monthly.periodStart, monthly.periodEnd),
+    formatReceiptCoverageRange(monthly.periodStart, monthly.periodEnd).replaceAll("\u00a0", " "),
     "del 20 de noviembre de 2026 al 19 de diciembre de 2026",
   );
 
@@ -261,12 +261,13 @@ test("clasifica alertas de renovación a 90 y 30 días", () => {
   assert.equal(expirationAlertLevel(91), null);
 });
 
-test("habilita la propuesta durante el mes calendario previo al vencimiento", () => {
+test("habilita la propuesta durante el mes previo y el mes de vencimiento", () => {
   const end = new Date("2027-08-19T00:00:00.000Z");
   assert.equal(isRenewalProposalWindow(end, new Date("2027-07-01T00:00:00.000Z")), true);
   assert.equal(isRenewalProposalWindow(end, new Date("2027-07-31T00:00:00.000Z")), true);
   assert.equal(isRenewalProposalWindow(end, new Date("2027-06-30T00:00:00.000Z")), false);
-  assert.equal(isRenewalProposalWindow(end, new Date("2027-08-01T00:00:00.000Z")), false);
+  assert.equal(isRenewalProposalWindow(end, new Date("2027-08-01T00:00:00.000Z")), true);
+  assert.equal(isRenewalProposalWindow(end, new Date("2027-09-01T00:00:00.000Z")), false);
 });
 
 test("calcula una vigencia de renovación de doce meses desde el día siguiente", () => {

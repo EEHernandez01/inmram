@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { MAX_PROPERTY_PHOTO_SIZE_BYTES } from "@/lib/property-photo-limits";
+import { MAX_PROPERTY_PHOTO_SIZE_BYTES } from "../property-photo-limits.ts";
 
 const propertyPhotoMimeTypes = ["image/jpeg", "image/png", "image/webp"] as const;
 

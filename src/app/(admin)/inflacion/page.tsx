@@ -135,7 +135,7 @@ export default async function InflationPage({ searchParams }: { searchParams: Pr
       <div className="mt-4 grid gap-4 border-t border-border pt-4 text-sm sm:grid-cols-[minmax(0,1fr)_auto]">
         <div>
           <p className="font-semibold text-ink">Origen y verificación</p>
-          <p className="mt-1 text-ink-secondary">Inflación mensual SP30577 y anual SP30578 del SIE de Banxico, cuadro CP151. El dato anual refleja la variación de los doce meses terminados en ese mes y se usa para calcular las renovaciones.</p>
+          <p className="mt-1 text-ink-secondary">Inflación mensual SP30577 y anual SP30578 del SIE de Banxico, cuadro CP151. Las renovaciones usan la tasa anual oficial del mes anterior a la preparación de la propuesta.</p>
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
             <a className="font-semibold text-brand underline underline-offset-2" href={cp151Url} rel="noreferrer" target="_blank">Ver series mensual y anual en Banxico ↗</a>
           </div>

@@ -5,14 +5,14 @@ import { createElement, type ReactElement } from "react";
 
 import { EstadoContrato } from "@/generated/prisma/enums";
 import { getOwnerScope, getSystemUser, READ_ROLES, requireSystemRole, WRITE_ROLES } from "@/lib/auth/authorization";
-import { calculateInflationFromIndexLevels, calculateRenewedRent, contractExpirationAlertDays, expirationAlertLevel, isRenewalProposalWindow, renewalTermDates } from "@/lib/calculations/inflation";
+import { renewalInflationMonth, officialRenewalRate, calculateInflationFromIndexLevels, calculateRenewedRent, contractExpirationAlertDays, expirationAlertLevel, isRenewalProposalWindow, renewalTermDates } from "@/lib/calculations/inflation";
 import { currentCollectionDate } from "@/lib/calculations/collection";
 import { prisma } from "@/lib/db/prisma";
 import { DomainError } from "@/lib/domain/errors";
 import { recordIdSchema } from "@/lib/validation/foundation";
 import { registrarAuditoria } from "@/lib/services/audit";
 import { obtenerInflacionHistoricaBanxico } from "@/lib/services/banxico";
-import { formatCurrency, formatDate, formatPercent } from "@/lib/format";
+import { formatCurrency, formatDate } from "@/lib/format";
 import { RenewalProposalDocument } from "@/lib/pdf/renewal-proposal-document";
 import { RentIncreaseNoticeDocument } from "@/lib/pdf/rent-increase-notice-document";
 import { inflationDate, inflationIndexInputSchema, inflationMonthDate, inflationYearSchema, renewalInputSchema } from "@/lib/validation/inflation";
@@ -102,12 +102,12 @@ type ProposalContract = {
   diaPago: number;
 };
 
-function proposalCalculation(contract: ProposalContract, annual: Awaited<ReturnType<typeof latestOfficialAnnualInflation>>) {
+function proposalCalculation(contract: ProposalContract, annual: Awaited<ReturnType<typeof renewalInflation>>) {
   if (!annual) return null;
-  const inflation = Number(annual.valor) / 100;
+  const { inflation } = annual;
   const rent = calculateRenewedRent(Number(contract.rentaMensualBase), inflation);
   const term = renewalTermDates(contract.fechaFin);
-  return { month: annual.mes, inflation, rent, ...term };
+  return { period: annual.period, percentage: annual.percentage, inflation, rent, ...term };
 }
 
 function amountInWords(value: number) {
@@ -137,7 +137,7 @@ export async function prepararPropuestasRenovacionSistema(now = currentCollectio
   const nextMonthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 2, 0));
   const [contracts, annual] = await Promise.all([
     prisma.contrato.findMany({ where: { estado: EstadoContrato.ACTIVO, renovacionNotificadaEn: null, fechaFin: { gte: currentMonthStart, lte: nextMonthEnd }, unidad: { propiedad: { archivadaEn: null } } }, select: { id: true, fechaFin: true, rentaMensualBase: true, diaPago: true } }),
-    latestOfficialAnnualInflation(),
+    renewalInflation(now),
   ]);
   if (!annual) return { preparados: 0, pendientesInflacion: contracts.length };
   const eligible = contracts.filter((contract) => isRenewalProposalWindow(contract.fechaFin, now) && proposalCalculation(contract, annual));
@@ -165,10 +165,17 @@ export async function listarPropuestasRenovacionEnPeriodo(periodo: Date) {
     },
     orderBy: { fechaFin: "asc" },
   });
-  const annual = await latestOfficialAnnualInflation();
-  return contracts.filter((contract) => isRenewalProposalWindow(contract.fechaFin, now)).map((contract) => ({
-    ...contract,
-    estadoPropuesta: !annual ? "PENDIENTE_INFLACION" as const : contract.renovacionNotificadaEn ? "LISTA" as const : "PENDIENTE_PREPARACION" as const,
+  const periods = new Map<string, ReturnType<typeof renewalInflation>>();
+  const eligible = contracts.filter((contract) => isRenewalProposalWindow(contract.fechaFin, now));
+  return Promise.all(eligible.map(async (contract) => {
+    const date = contract.renovacionNotificadaEn ?? now;
+    const key = date.toISOString().slice(0, 7);
+    if (!periods.has(key)) periods.set(key, renewalInflation(date));
+    const annual = await periods.get(key);
+    return {
+      ...contract,
+      estadoPropuesta: !annual ? "PENDIENTE_INFLACION" as const : "LISTA" as const,
+    };
   }));
 }
 
@@ -178,13 +185,23 @@ export async function obtenerEstadoPropuestaRenovacion(contratoId: string) {
   const ownerId = await getOwnerScope();
   const contract = await prisma.contrato.findFirst({ where: { id, unidad: ownerId ? { propietarioId: ownerId } : undefined }, select: { estado: true, fechaFin: true, renovacionNotificadaEn: true, rentaMensualBase: true, diaPago: true } });
   if (!contract || contract.estado !== EstadoContrato.ACTIVO || !isRenewalProposalWindow(contract.fechaFin, currentCollectionDate())) return { estado: "FUERA_DE_VENTANA" as const };
-  const calculation = proposalCalculation(contract, await latestOfficialAnnualInflation());
+  const calculation = proposalCalculation(contract, await renewalInflation(contract.renovacionNotificadaEn ?? currentCollectionDate()));
   if (!calculation) return { estado: "PENDIENTE_INFLACION" as const };
-  return { estado: contract.renovacionNotificadaEn ? "LISTA" as const : "PENDIENTE_PREPARACION" as const, preparadaEn: contract.renovacionNotificadaEn, ...calculation };
+  return { estado: "LISTA" as const, preparadaEn: contract.renovacionNotificadaEn, ...calculation };
 }
 
 function nextAnnualEffectiveDate(now = currentCollectionDate()) {
   return new Date(Date.UTC(now.getUTCFullYear() + 1, 0, 1));
+}
+
+async function renewalInflation(today: Date) {
+  const mes = renewalInflationMonth(today);
+  const record = await prisma.indiceInflacion.findUnique({
+    where: { indice_mes: { indice: "INFLACION_ANUAL", mes } },
+    select: { valor: true },
+  });
+  if (!record) return null;
+  return { period: mes.toISOString().slice(0, 7), ...officialRenewalRate(Number(record.valor)) };
 }
 
 async function latestOfficialAnnualInflation() {
@@ -245,8 +262,7 @@ export async function generarPropuestaRenovacionPdf(contratoId: string) {
   if (!contract) throw new DomainError("NOT_FOUND", "El contrato no existe.");
   const state = await obtenerEstadoPropuestaRenovacion(id);
   if (state.estado === "FUERA_DE_VENTANA") throw new DomainError("PROPOSAL_UNAVAILABLE", "La propuesta solo está disponible durante el mes previo y el mes de vencimiento.");
-  if (state.estado === "PENDIENTE_INFLACION") throw new DomainError("MISSING_INFLATION", "Falta el dato anual de inflación de Banxico para preparar la propuesta.");
-  if (state.estado === "PENDIENTE_PREPARACION") throw new DomainError("PROPOSAL_PENDING", "La propuesta aún no ha sido preparada por la tarea diaria.");
+  if (state.estado === "PENDIENTE_INFLACION") throw new DomainError("MISSING_INFLATION", "Falta la inflación anual oficial del mes anterior a la preparación. Sincroniza la inflación de Banxico.");
   const paymentNote = contract.diaPago !== state.start.getUTCDate() ? `Conservaremos el día ${contract.diaPago} como fecha habitual de pago.` : undefined;
   return renderToBuffer(createElement(RenewalProposalDocument, {
     data: {
@@ -254,10 +270,9 @@ export async function generarPropuestaRenovacionPdf(contratoId: string) {
       signer: contract.unidad.propiedad.propietario.nombre,
       property: contract.unidad.propiedad.direccion,
       unit: contract.unidad.identificador,
-      preparedDate: formatDate(state.preparadaEn ?? new Date()),
+      preparedDate: formatDate(state.preparadaEn ?? currentCollectionDate()),
       currentRent: formatCurrency(contract.rentaMensualBase),
-      inflation: formatPercent(state.inflation * 100),
-      inflationMonth: formatDate(state.month),
+      inflation: state.percentage,
       proposedRent: formatCurrency(state.rent),
       proposedRentWords: amountInWords(state.rent),
       renewalStart: formatDate(state.start),
@@ -267,64 +282,24 @@ export async function generarPropuestaRenovacionPdf(contratoId: string) {
   }) as unknown as ReactElement<DocumentProps>);
 }
 
-export async function generarVistaPreviaPropuestaRenovacionPdf(contratoId: string) {
-  await requireSystemRole(READ_ROLES);
-  const id = recordIdSchema.parse(contratoId);
-  const ownerId = await getOwnerScope();
-  const contract = await prisma.contrato.findFirst({
-    where: { id, unidad: ownerId ? { propietarioId: ownerId } : undefined },
-    include: { unidad: { include: { propiedad: { include: { propietario: true } } } } },
-  });
-  if (!contract) throw new DomainError("NOT_FOUND", "El contrato no existe.");
-
-  const annual = await latestOfficialAnnualInflation();
-  if (!annual) throw new DomainError("MISSING_INFLATION", "No hay una inflación anual oficial de Banxico disponible.");
-  const inflation = Number(annual.valor) / 100;
-  const currentRent = Number(contract.rentaMensualBase);
-  const proposedRent = calculateRenewedRent(currentRent, inflation);
-  const { start, end } = renewalTermDates(contract.fechaFin);
-  const today = currentCollectionDate();
-
-  return renderToBuffer(createElement(RenewalProposalDocument, {
-    data: {
-      tenant: contract.arrendatario,
-      signer: contract.unidad.propiedad.propietario.nombre,
-      property: contract.unidad.propiedad.direccion,
-      unit: contract.unidad.identificador,
-      preparedDate: formatDate(today),
-      currentRent: formatCurrency(currentRent),
-      inflation: formatPercent(inflation * 100),
-      inflationMonth: formatDate(annual.mes),
-      proposedRent: formatCurrency(proposedRent),
-      proposedRentWords: amountInWords(proposedRent),
-      renewalStart: formatDate(start),
-      renewalEnd: formatDate(end),
-      paymentNote: contract.diaPago !== start.getUTCDate() ? `Conservaremos el día ${contract.diaPago} como fecha habitual de pago.` : undefined,
-      isPreview: true,
-    },
-  }) as unknown as ReactElement<DocumentProps>);
-}
-
 export async function renovarContrato(contratoId: string, input: unknown) {
   const { user } = await requireSystemRole(WRITE_ROLES);
   const id = recordIdSchema.parse(contratoId);
   const data = renewalInputSchema.parse(input);
 
-  const [contract, annual] = await Promise.all([
-    prisma.contrato.findUnique({ where: { id }, include: { unidad: { include: { propiedad: { select: { archivadaEn: true } } } } } }),
-    latestOfficialAnnualInflation(),
-  ]);
+  const contract = await prisma.contrato.findUnique({ where: { id }, include: { unidad: { include: { propiedad: { select: { archivadaEn: true } } } } } });
   if (!contract) throw new DomainError("NOT_FOUND", "El contrato no existe.");
   if (contract.unidad.propiedad.archivadaEn) throw new DomainError("PROPERTY_ARCHIVED", "La propiedad está archivada y es de solo consulta.");
   if (contract.estado !== EstadoContrato.ACTIVO) throw new DomainError("CONTRACT_NOT_ACTIVE", "Solo se puede renovar un contrato activo.");
-  if (!annual) throw new DomainError("MISSING_INFLATION", "No hay una inflación anual oficial de Banxico disponible.");
+  const annual = await renewalInflation(contract.renovacionNotificadaEn ?? currentCollectionDate());
+  if (!annual) throw new DomainError("MISSING_INFLATION", "Falta la inflación anual oficial del mes anterior a la preparación. Sincroniza la inflación de Banxico.");
   if (currentCollectionDate() < contract.fechaFin) throw new DomainError("EARLY_RENEWAL", "La renovación puede aplicarse cuando llegue la fecha de finalización; antes puedes revisar la propuesta de inflación.");
   const expectedStart = new Date(contract.fechaFin); expectedStart.setUTCDate(expectedStart.getUTCDate() + 1);
   const startDate = inflationDate(data.fechaInicio);
   if (startDate.getTime() !== expectedStart.getTime()) throw new DomainError("INVALID_RENEWAL_START", "La renovación debe iniciar el día siguiente al vencimiento del contrato actual.");
   const expectedEnd = new Date(startDate); expectedEnd.setUTCMonth(expectedEnd.getUTCMonth() + data.plazoMeses); expectedEnd.setUTCDate(expectedEnd.getUTCDate() - 1);
   if (inflationDate(data.fechaFin).getTime() !== expectedEnd.getTime()) throw new DomainError("INVALID_RENEWAL_END", "La fecha final no coincide con el plazo de la renovación.");
-  const inflation = Number(annual.valor) / 100;
+  const { inflation } = annual;
   const rent = calculateRenewedRent(Number(contract.rentaMensualBase), inflation);
 
   return prisma.$transaction(async (tx) => {
@@ -345,7 +320,7 @@ export async function renovarContrato(contratoId: string, input: unknown) {
     } });
     await tx.ajusteInflacion.create({ data: {
       contratoId: renewed.id, fechaAplicacion: startDate,
-      indiceUsado: `Banxico CP151 anual ${annual.mes.toISOString().slice(0, 7)}`,
+      indiceUsado: `Banxico SP30578 anual ${annual.period}`,
       porcentajeAplicado: inflation.toFixed(6), rentaResultante: rent.toFixed(2),
     } });
     await registrarAuditoria(tx, { usuarioSistemaId: user.id, accion: "RENOVAR", entidad: "Contrato", entidadId: renewed.id, antes: { contratoAnteriorId: contract.id, rentaMensualBase: contract.rentaMensualBase.toString(), estado: contract.estado }, despues: { rentaMensualBase: renewed.rentaMensualBase.toString(), estado: renewed.estado, inflacionAplicada: inflation } });

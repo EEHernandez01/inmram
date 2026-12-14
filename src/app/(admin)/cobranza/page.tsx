@@ -204,7 +204,7 @@ export default async function CollectionPage({
               <p className="mt-1 text-sm text-ink-secondary">{proposal.arrendatario} · Vence el {formatDate(proposal.fechaFin)}</p>
             </div>
             {proposal.estadoPropuesta === "LISTA" ? <Link className="font-semibold text-brand underline underline-offset-2" href={`/api/contratos/${proposal.id}/propuesta-renovacion`} target="_blank">Abrir propuesta PDF</Link>
-              : <p className="text-sm text-ink-secondary">{proposal.estadoPropuesta === "PENDIENTE_INFLACION" ? "Pendiente del dato anual CP151." : "La propuesta se preparará automáticamente."}</p>}
+              : <p className="text-sm text-ink-secondary">Pendiente de la inflación anual oficial.</p>}
           </article>)}
         </div>
       </section> : null}

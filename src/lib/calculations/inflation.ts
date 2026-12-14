@@ -41,3 +41,11 @@ export function renewalTermDates(contractEnd: Date) {
   end.setUTCDate(end.getUTCDate() - 1);
   return { start, end };
 }
+
+export function renewalInflationMonth(preparedDate: Date) {
+  return new Date(Date.UTC(preparedDate.getUTCFullYear(), preparedDate.getUTCMonth() - 1, 1));
+}
+
+export function officialRenewalRate(value: number) {
+  return { inflation: value / 100, percentage: value.toFixed(2) + "%" };
+}
